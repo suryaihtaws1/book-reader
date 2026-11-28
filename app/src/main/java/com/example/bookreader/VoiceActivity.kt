@@ -22,8 +22,12 @@ import java.util.Locale
 class VoiceActivity : AppCompatActivity() {
 
     private lateinit var status: TextView
-    private var voices: List<Voice> = emptyList()
-    private var index = 0
+
+    // All voices grouped by language, for example English or Tamil
+    private var languages: List<String> = emptyList()
+    private var byLanguage: Map<String, List<Voice>> = emptyMap()
+    private var langIndex = 0
+    private var voiceIndex = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,21 +36,30 @@ class VoiceActivity : AppCompatActivity() {
         status = findViewById(R.id.voiceStatus)
         val engine = MainActivity.tts
 
-        // Load every voice on this phone, English first
-        voices = try {
-            engine?.voices?.toList()
-                ?.sortedWith(compareBy({ it.locale.language != "en" }, { it.locale.toString() }, { it.name }))
-                ?: emptyList()
+        val all: List<Voice> = try {
+            engine?.voices?.toList() ?: emptyList()
         } catch (e: Exception) {
             emptyList()
         }
 
-        val current = MainActivity.voiceName ?: engine?.voice?.name
-        index = voices.indexOfFirst { it.name == current }.coerceAtLeast(0)
+        // Group by the language name. English first, then Tamil, then the rest.
+        byLanguage = all.groupBy { it.locale.language }
+            .mapValues { entry -> entry.value.sortedBy { it.name } }
+        languages = byLanguage.keys.sortedWith(
+            compareBy({ it != "en" }, { it != "ta" }, { Locale(it).displayLanguage })
+        )
+
+        // Start on the language of the voice in use
+        val currentName = MainActivity.voiceName ?: engine?.voice?.name
+        val currentVoice = all.firstOrNull { it.name == currentName }
+        if (currentVoice != null) {
+            langIndex = languages.indexOf(currentVoice.locale.language).coerceAtLeast(0)
+            voiceIndex = (byLanguage[languages.getOrNull(langIndex)]
+                ?.indexOfFirst { it.name == currentName } ?: 0).coerceAtLeast(0)
+        }
 
         val seekSpeed = findViewById<SeekBar>(R.id.seekSpeed)
         val seekPitch = findViewById<SeekBar>(R.id.seekPitch)
-        // Speed 0.5 to 2.5, pitch 0.5 to 2.0, in steps of 0.1
         seekSpeed.progress = ((MainActivity.speechRate - 0.5f) * 10).toInt().coerceIn(0, 20)
         seekPitch.progress = ((MainActivity.pitch - 0.5f) * 10).toInt().coerceIn(0, 15)
 
@@ -67,6 +80,8 @@ class VoiceActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(bar: SeekBar?) { test() }
         })
 
+        findViewById<Button>(R.id.btnNextLanguage).setOnClickListener { moveLanguage(1) }
+        findViewById<Button>(R.id.btnPrevLanguage).setOnClickListener { moveLanguage(-1) }
         findViewById<Button>(R.id.btnNextVoice).setOnClickListener { moveVoice(1) }
         findViewById<Button>(R.id.btnPrevVoice).setOnClickListener { moveVoice(-1) }
         findViewById<Button>(R.id.btnTest).setOnClickListener { test() }
@@ -81,7 +96,8 @@ class VoiceActivity : AppCompatActivity() {
             finish()
         }
 
-        speak("Voice settings. There are ${voices.size} voices on this phone.")
+        val tamil = if (languages.contains("ta")) "Tamil is available." else "Tamil voice is not installed on this phone."
+        speak("Voice settings. ${languages.size} languages found. $tamil")
     }
 
     private fun speak(message: String) {
@@ -90,27 +106,75 @@ class VoiceActivity : AppCompatActivity() {
         MainActivity.tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "v")
     }
 
-    private fun moveVoice(step: Int) {
-        if (voices.isEmpty()) {
-            speak("No other voices are available on this phone.")
+    private fun currentVoices(): List<Voice> {
+        val lang = languages.getOrNull(langIndex) ?: return emptyList()
+        return byLanguage[lang] ?: emptyList()
+    }
+
+    private fun sampleText(language: String): String {
+        return when (language) {
+            "ta" -> "வணக்கம். இது என் குரல்."
+            "hi" -> "नमस्ते। यह मेरी आवाज़ है।"
+            else -> "Hello, this is how I sound."
+        }
+    }
+
+    private fun moveLanguage(step: Int) {
+        if (languages.isEmpty()) {
+            speak("No languages were found on this phone.")
             return
         }
-        index = (index + step + voices.size) % voices.size
-        val chosen = voices[index]
+        langIndex = (langIndex + step + languages.size) % languages.size
+        voiceIndex = 0
+        val lang = languages[langIndex]
+        val name = Locale(lang).getDisplayLanguage(Locale.ENGLISH)
+        val count = currentVoices().size
+        selectVoice("Language ${langIndex + 1} of ${languages.size}. $name, $count voices.")
+    }
+
+    private fun moveVoice(step: Int) {
+        val list = currentVoices()
+        if (list.isEmpty()) {
+            speak("No voices are available for this language.")
+            return
+        }
+        voiceIndex = (voiceIndex + step + list.size) % list.size
+        selectVoice("")
+    }
+
+    // Sets the chosen voice and speaks a sample in that language
+    private fun selectVoice(intro: String) {
+        val list = currentVoices()
+        if (list.isEmpty()) {
+            speak(intro)
+            return
+        }
+        val chosen = list[voiceIndex.coerceIn(0, list.size - 1)]
         MainActivity.voiceName = chosen.name
         val engine = MainActivity.tts ?: return
         engine.stop()
-        // Setting the voice also sets its language, so we do not set the language again
         engine.voice = chosen
         engine.setSpeechRate(MainActivity.speechRate)
         engine.setPitch(MainActivity.pitch)
-        val label = "Voice ${index + 1} of ${voices.size}. ${chosen.locale.displayName}. Hello, this is how I sound."
-        status.text = label
-        engine.speak(label, TextToSpeech.QUEUE_FLUSH, null, "voiceTest")
+        val lang = chosen.locale.language
+        val langName = chosen.locale.getDisplayName(Locale.ENGLISH)
+        val label = "Voice ${voiceIndex + 1} of ${list.size}. $langName."
+        status.text = (if (intro.isNotEmpty()) "$intro " else "") + label
+        if (intro.isNotEmpty()) {
+            engine.speak(intro, TextToSpeech.QUEUE_FLUSH, null, "i")
+            engine.speak(label, TextToSpeech.QUEUE_ADD, null, "l")
+        } else {
+            engine.speak(label, TextToSpeech.QUEUE_FLUSH, null, "l")
+        }
+        engine.speak(sampleText(lang), TextToSpeech.QUEUE_ADD, null, "s")
     }
 
     private fun test() {
-        speak("This is how I sound at this speed and pitch.")
+        val list = currentVoices()
+        val lang = if (list.isNotEmpty()) list[voiceIndex.coerceIn(0, list.size - 1)].locale.language else "en"
+        status.text = "Testing voice"
+        MainActivity.applyVoice()
+        MainActivity.tts?.speak(sampleText(lang), TextToSpeech.QUEUE_FLUSH, null, "t")
     }
 
     private fun saveBook() {
@@ -176,7 +240,6 @@ class VoiceActivity : AppCompatActivity() {
                 Bitmap.createScaledBitmap(bmp, w.toInt(), h.toInt(), true),
                 left, top, null
             )
-            // Invisible text layer so the words can be searched and selected
             val words = MainActivity.pageTexts[i].split(" ")
             var x = 20f
             var y = 20f

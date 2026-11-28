@@ -21,12 +21,28 @@
             android:accessibilityLiveRegion="polite" />
 
         <Button
+            android:id="@+id/btnNextLanguage"
+            android:layout_width="match_parent"
+            android:layout_height="90dp"
+            android:text="Next language"
+            android:textSize="22sp"
+            android:contentDescription="Change to the next language" />
+
+        <Button
+            android:id="@+id/btnPrevLanguage"
+            android:layout_width="match_parent"
+            android:layout_height="90dp"
+            android:text="Previous language"
+            android:textSize="22sp"
+            android:contentDescription="Change to the previous language" />
+
+        <Button
             android:id="@+id/btnNextVoice"
             android:layout_width="match_parent"
             android:layout_height="90dp"
             android:text="Next voice"
             android:textSize="22sp"
-            android:contentDescription="Change to the next voice" />
+            android:contentDescription="Change to the next voice in this language" />
 
         <Button
             android:id="@+id/btnPrevVoice"
@@ -34,7 +50,7 @@
             android:layout_height="90dp"
             android:text="Previous voice"
             android:textSize="22sp"
-            android:contentDescription="Change to the previous voice" />
+            android:contentDescription="Change to the previous voice in this language" />
 
         <TextView
             android:layout_width="match_parent"

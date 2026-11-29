@@ -11,8 +11,12 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
@@ -22,69 +26,99 @@ import java.util.Locale
 class VoiceActivity : AppCompatActivity() {
 
     private lateinit var status: TextView
+    private lateinit var spinnerLanguage: Spinner
+    private lateinit var spinnerVoice: Spinner
+    private lateinit var seekSpeed: SeekBar
+    private lateinit var seekPitch: SeekBar
 
-    // All voices grouped by language, for example English or Tamil
     private var languages: List<String> = emptyList()
     private var byLanguage: Map<String, List<Voice>> = emptyMap()
-    private var langIndex = 0
-    private var voiceIndex = 0
+    private var currentVoices: List<Voice> = emptyList()
+    private var ready = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_voice)
 
         status = findViewById(R.id.voiceStatus)
-        val engine = MainActivity.tts
+        spinnerLanguage = findViewById(R.id.spinnerLanguage)
+        spinnerVoice = findViewById(R.id.spinnerVoice)
+        seekSpeed = findViewById(R.id.seekSpeed)
+        seekPitch = findViewById(R.id.seekPitch)
 
+        val engine = MainActivity.tts
         val all: List<Voice> = try {
             engine?.voices?.toList() ?: emptyList()
         } catch (e: Exception) {
             emptyList()
         }
 
-        // Group by the language name. English first, then Tamil, then the rest.
         byLanguage = all.groupBy { it.locale.language }
             .mapValues { entry -> entry.value.sortedBy { it.name } }
         languages = byLanguage.keys.sortedWith(
-            compareBy({ it != "en" }, { it != "ta" }, { Locale(it).displayLanguage })
+            compareBy({ it != "en" }, { it != "ta" }, { Locale(it).getDisplayLanguage(Locale.ENGLISH) })
         )
 
-        // Start on the language of the voice in use
+        val languageNames = languages.map { Locale(it).getDisplayLanguage(Locale.ENGLISH) }
+        spinnerLanguage.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, languageNames
+        )
+
+        // Find the language and voice in use
         val currentName = MainActivity.voiceName ?: engine?.voice?.name
         val currentVoice = all.firstOrNull { it.name == currentName }
+        var startLang = 0
         if (currentVoice != null) {
-            langIndex = languages.indexOf(currentVoice.locale.language).coerceAtLeast(0)
-            voiceIndex = (byLanguage[languages.getOrNull(langIndex)]
-                ?.indexOfFirst { it.name == currentName } ?: 0).coerceAtLeast(0)
+            startLang = languages.indexOf(currentVoice.locale.language).coerceAtLeast(0)
+        }
+        spinnerLanguage.setSelection(startLang, false)
+        fillVoices(startLang, currentName)
+
+        spinnerLanguage.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                if (!ready) return
+                fillVoices(pos, null)
+                chooseVoice(0, true)
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
         }
 
-        val seekSpeed = findViewById<SeekBar>(R.id.seekSpeed)
-        val seekPitch = findViewById<SeekBar>(R.id.seekPitch)
+        spinnerVoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                if (!ready) return
+                chooseVoice(pos, true)
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+
         seekSpeed.progress = ((MainActivity.speechRate - 0.5f) * 10).toInt().coerceIn(0, 20)
         seekPitch.progress = ((MainActivity.pitch - 0.5f) * 10).toInt().coerceIn(0, 15)
 
         seekSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                 MainActivity.speechRate = 0.5f + value / 10f
-                status.text = "Speed ${"%.1f".format(MainActivity.speechRate)}"
+                if (fromUser) status.text = "Speech rate ${"%.1f".format(MainActivity.speechRate)}"
             }
             override fun onStartTrackingTouch(bar: SeekBar?) {}
-            override fun onStopTrackingTouch(bar: SeekBar?) { test() }
+            override fun onStopTrackingTouch(bar: SeekBar?) { example() }
         })
         seekPitch.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                 MainActivity.pitch = 0.5f + value / 10f
-                status.text = "Pitch ${"%.1f".format(MainActivity.pitch)}"
+                if (fromUser) status.text = "Pitch ${"%.1f".format(MainActivity.pitch)}"
             }
             override fun onStartTrackingTouch(bar: SeekBar?) {}
-            override fun onStopTrackingTouch(bar: SeekBar?) { test() }
+            override fun onStopTrackingTouch(bar: SeekBar?) { example() }
         })
 
-        findViewById<Button>(R.id.btnNextLanguage).setOnClickListener { moveLanguage(1) }
-        findViewById<Button>(R.id.btnPrevLanguage).setOnClickListener { moveLanguage(-1) }
-        findViewById<Button>(R.id.btnNextVoice).setOnClickListener { moveVoice(1) }
-        findViewById<Button>(R.id.btnPrevVoice).setOnClickListener { moveVoice(-1) }
-        findViewById<Button>(R.id.btnTest).setOnClickListener { test() }
+        findViewById<Button>(R.id.btnListen).setOnClickListener { example() }
+        findViewById<Button>(R.id.btnReset).setOnClickListener {
+            MainActivity.speechRate = 1.0f
+            MainActivity.pitch = 1.0f
+            seekSpeed.progress = 5
+            seekPitch.progress = 5
+            speak("Speech rate and pitch are back to normal.")
+        }
         findViewById<Button>(R.id.btnSaveBook).setOnClickListener { saveBook() }
         findViewById<Button>(R.id.btnNewBook).setOnClickListener {
             MainActivity.pageTexts.clear()
@@ -96,85 +130,59 @@ class VoiceActivity : AppCompatActivity() {
             finish()
         }
 
+        ready = true
         val tamil = if (languages.contains("ta")) "Tamil is available." else "Tamil voice is not installed on this phone."
-        speak("Voice settings. ${languages.size} languages found. $tamil")
+        speak("Text to speech output. ${languages.size} languages found. $tamil")
     }
 
-    private fun speak(message: String) {
-        status.text = message
-        MainActivity.applyVoice()
-        MainActivity.tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "v")
-    }
-
-    private fun currentVoices(): List<Voice> {
-        val lang = languages.getOrNull(langIndex) ?: return emptyList()
-        return byLanguage[lang] ?: emptyList()
-    }
-
-    private fun sampleText(language: String): String {
-        return when (language) {
-            "ta" -> "வணக்கம். இது என் குரல்."
-            "hi" -> "नमस्ते। यह मेरी आवाज़ है।"
-            else -> "Hello, this is how I sound."
+    private fun fillVoices(langPos: Int, selectName: String?) {
+        val lang = languages.getOrNull(langPos)
+        currentVoices = if (lang != null) byLanguage[lang] ?: emptyList() else emptyList()
+        val names = currentVoices.mapIndexed { i, v ->
+            "Voice ${i + 1}, ${v.locale.getDisplayName(Locale.ENGLISH)}"
+        }
+        spinnerVoice.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, names
+        )
+        if (selectName != null) {
+            val idx = currentVoices.indexOfFirst { it.name == selectName }
+            if (idx >= 0) spinnerVoice.setSelection(idx, false)
         }
     }
 
-    private fun moveLanguage(step: Int) {
-        if (languages.isEmpty()) {
-            speak("No languages were found on this phone.")
-            return
-        }
-        langIndex = (langIndex + step + languages.size) % languages.size
-        voiceIndex = 0
-        val lang = languages[langIndex]
-        val name = Locale(lang).getDisplayLanguage(Locale.ENGLISH)
-        val count = currentVoices().size
-        selectVoice("Language ${langIndex + 1} of ${languages.size}. $name, $count voices.")
-    }
-
-    private fun moveVoice(step: Int) {
-        val list = currentVoices()
-        if (list.isEmpty()) {
-            speak("No voices are available for this language.")
-            return
-        }
-        voiceIndex = (voiceIndex + step + list.size) % list.size
-        selectVoice("")
-    }
-
-    // Sets the chosen voice and speaks a sample in that language
-    private fun selectVoice(intro: String) {
-        val list = currentVoices()
-        if (list.isEmpty()) {
-            speak(intro)
-            return
-        }
-        val chosen = list[voiceIndex.coerceIn(0, list.size - 1)]
+    private fun chooseVoice(pos: Int, sample: Boolean) {
+        if (currentVoices.isEmpty()) return
+        val chosen = currentVoices[pos.coerceIn(0, currentVoices.size - 1)]
         MainActivity.voiceName = chosen.name
         val engine = MainActivity.tts ?: return
         engine.stop()
         engine.voice = chosen
         engine.setSpeechRate(MainActivity.speechRate)
         engine.setPitch(MainActivity.pitch)
-        val lang = chosen.locale.language
-        val langName = chosen.locale.getDisplayName(Locale.ENGLISH)
-        val label = "Voice ${voiceIndex + 1} of ${list.size}. $langName."
-        status.text = (if (intro.isNotEmpty()) "$intro " else "") + label
-        if (intro.isNotEmpty()) {
-            engine.speak(intro, TextToSpeech.QUEUE_FLUSH, null, "i")
-            engine.speak(label, TextToSpeech.QUEUE_ADD, null, "l")
-        } else {
-            engine.speak(label, TextToSpeech.QUEUE_FLUSH, null, "l")
-        }
-        engine.speak(sampleText(lang), TextToSpeech.QUEUE_ADD, null, "s")
+        if (sample) example()
     }
 
-    private fun test() {
-        val list = currentVoices()
-        val lang = if (list.isNotEmpty()) list[voiceIndex.coerceIn(0, list.size - 1)].locale.language else "en"
-        status.text = "Testing voice"
+    private fun sampleText(language: String): String {
+        return when (language) {
+            "ta" -> "\u0bb5\u0ba3\u0b95\u0bcd\u0b95\u0bae\u0bcd. \u0b87\u0ba4\u0bc1 \u0b8e\u0ba9\u0bcd \u0b95\u0bc1\u0bb0\u0bb2\u0bcd."
+            "hi" -> "\u0928\u092e\u0938\u094d\u0924\u0947\u0964 \u092f\u0939 \u092e\u0947\u0930\u0940 \u0906\u0935\u093e\u091c\u093c \u0939\u0948\u0964"
+            else -> "Hello, this is how I sound."
+        }
+    }
+
+    private fun example() {
+        val pos = spinnerVoice.selectedItemPosition.coerceAtLeast(0)
+        val lang = if (currentVoices.isNotEmpty())
+            currentVoices[pos.coerceIn(0, currentVoices.size - 1)].locale.language else "en"
+        status.text = "Playing an example"
         MainActivity.applyVoice()
-        MainActivity.tts?.speak(sampleText(lang), TextToSpeech.QUEUE_FLUSH, null, "t")
+        MainActivity.tts?.speak(sampleText(lang), TextToSpeech.QUEUE_FLUSH, null, "ex")
+    }
+
+    private fun speak(message: String) {
+        status.text = message
+        MainActivity.applyVoice()
+        MainActivity.tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "v")
     }
 
     private fun saveBook() {

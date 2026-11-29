@@ -24,28 +24,40 @@
             android:layout_width="0dp"
             android:layout_height="72dp"
             android:layout_weight="1"
-            android:text="Flash off"
-            android:textSize="18sp"
-            android:contentDescription="Flash light, currently off. Touch to turn on." />
+            android:contentDescription="@string/cd_flash_off"
+            android:text="@string/flash_off"
+            android:textSize="18sp" />
 
         <Button
             android:id="@+id/btnAuto"
             android:layout_width="0dp"
             android:layout_height="72dp"
             android:layout_weight="1"
-            android:text="Auto off"
-            android:textSize="18sp"
-            android:contentDescription="Automatic scanning, currently off. Touch to turn on." />
+            android:contentDescription="@string/cd_auto_off"
+            android:text="@string/auto_off"
+            android:textSize="18sp" />
 
         <Button
             android:id="@+id/btnVoice"
             android:layout_width="0dp"
             android:layout_height="72dp"
             android:layout_weight="1"
-            android:text="Voice"
-            android:textSize="18sp"
-            android:contentDescription="Voice settings and save book" />
+            android:contentDescription="@string/cd_btn_voice"
+            android:text="@string/btn_voice"
+            android:textSize="18sp" />
     </LinearLayout>
+
+    <!-- Permission recovery button (shown only if camera permission denied) -->
+    <Button
+        android:id="@+id/btnOpenSettings"
+        android:layout_width="wrap_content"
+        android:layout_height="64dp"
+        android:layout_gravity="center"
+        android:contentDescription="@string/cd_open_settings"
+        android:paddingHorizontal="24dp"
+        android:text="@string/btn_open_settings"
+        android:textSize="18sp"
+        android:visibility="gone" />
 
     <!-- Status line above the bottom bar -->
     <TextView
@@ -54,12 +66,12 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:layout_marginBottom="150dp"
+        android:accessibilityLiveRegion="polite"
         android:background="#99000000"
         android:padding="10dp"
-        android:text="Ready"
+        android:text="@string/status_ready"
         android:textColor="#FFFFFF"
-        android:textSize="18sp"
-        android:accessibilityLiveRegion="polite" />
+        android:textSize="18sp" />
 
     <!-- Bottom bar: pages counter and the big round Scan button -->
     <FrameLayout
@@ -74,9 +86,9 @@
             android:layout_height="100dp"
             android:layout_gravity="center"
             android:background="@android:drawable/btn_default"
-            android:text="Scan"
-            android:textSize="20sp"
-            android:contentDescription="Scan the page and read it" />
+            android:contentDescription="@string/cd_btn_scan"
+            android:text="@string/btn_scan"
+            android:textSize="20sp" />
 
         <TextView
             android:id="@+id/pagesCounter"
@@ -84,9 +96,9 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical|start"
             android:layout_marginStart="24dp"
-            android:text="0 pages"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/pages_zero"
             android:textColor="#FFFFFF"
-            android:textSize="20sp"
-            android:accessibilityLiveRegion="polite" />
+            android:textSize="20sp" />
     </FrameLayout>
 </FrameLayout>

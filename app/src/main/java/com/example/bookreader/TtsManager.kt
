@@ -1,0 +1,216 @@
+package com.surya.bookreader
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import java.util.Locale
+
+object TtsManager {
+    private const val PREFS_NAME = "book_reader_prefs"
+    private const val KEY_VOICE_NAME = "voice_name"
+    private const val KEY_SPEECH_RATE = "speech_rate"
+    private const val KEY_PITCH = "pitch"
+    private const val KEY_ANNOUNCE_STATUS = "announce_status"
+
+    private var tts: TextToSpeech? = null
+    private var isInitialized = false
+    private val pendingQueue = mutableListOf<Pair<String, Boolean>>()
+
+    var voiceName: String? = null
+        private set
+    var speechRate: Float = 1.0f
+        private set
+    var pitch: Float = 1.0f
+        private set
+    var announceStatus: Boolean = true
+        private set
+
+    @Volatile
+    var isSpeakingOrPaused: Boolean = false
+        private set
+
+    var onSpeechComplete: (() -> Unit)? = null
+    var onSpeechError: ((String) -> Unit)? = null
+
+    fun init(context: Context, onReady: (() -> Unit)? = null) {
+        val appContext = context.applicationContext
+        loadSettings(appContext)
+
+        if (tts != null && isInitialized) {
+            onReady?.invoke()
+            return
+        }
+
+        tts = TextToSpeech(appContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                isInitialized = true
+                tts?.language = Locale.ENGLISH
+                setupListener()
+                applySettings()
+                onReady?.invoke()
+                flushPending()
+            } else {
+                isInitialized = false
+            }
+        }
+    }
+
+    private fun setupListener() {
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                isSpeakingOrPaused = true
+            }
+
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId?.endsWith("_LAST") == true || utteranceId == "single") {
+                    isSpeakingOrPaused = false
+                    onSpeechComplete?.invoke()
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                isSpeakingOrPaused = false
+                onSpeechError?.invoke("Speech playback error")
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                isSpeakingOrPaused = false
+                onSpeechError?.invoke("Speech error code $errorCode")
+            }
+        })
+    }
+
+    fun loadSettings(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        voiceName = prefs.getString(KEY_VOICE_NAME, null)
+        speechRate = prefs.getFloat(KEY_SPEECH_RATE, 1.0f)
+        pitch = prefs.getFloat(KEY_PITCH, 1.0f)
+        announceStatus = prefs.getBoolean(KEY_ANNOUNCE_STATUS, true)
+    }
+
+    fun saveSettings(
+        context: Context,
+        newVoiceName: String? = voiceName,
+        newRate: Float = speechRate,
+        newPitch: Float = pitch,
+        newAnnounceStatus: Boolean = announceStatus
+    ) {
+        voiceName = newVoiceName
+        speechRate = newRate
+        pitch = newPitch
+        announceStatus = newAnnounceStatus
+
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_VOICE_NAME, voiceName)
+            .putFloat(KEY_SPEECH_RATE, speechRate)
+            .putFloat(KEY_PITCH, pitch)
+            .putBoolean(KEY_ANNOUNCE_STATUS, announceStatus)
+            .apply()
+
+        applySettings()
+    }
+
+    fun applySettings() {
+        val engine = tts ?: return
+        engine.setSpeechRate(speechRate)
+        engine.setPitch(pitch)
+        val targetName = voiceName ?: return
+        val matched = engine.voices?.firstOrNull { it.name == targetName }
+        if (matched != null) {
+            engine.voice = matched
+        }
+    }
+
+    fun getVoices(): List<Voice> {
+        return try {
+            tts?.voices?.toList() ?: emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun getCurrentVoice(): Voice? = tts?.voice
+
+    fun setVoice(voice: Voice) {
+        voiceName = voice.name
+        tts?.voice = voice
+        applySettings()
+    }
+
+    fun speak(text: String, flush: Boolean = true) {
+        if (text.isBlank()) return
+        if (!isInitialized || tts == null) {
+            if (flush) pendingQueue.clear()
+            pendingQueue.add(text to flush)
+            return
+        }
+
+        applySettings()
+        val chunks = chunkText(text, 400)
+        if (chunks.isEmpty()) return
+
+        isSpeakingOrPaused = true
+        chunks.forEachIndexed { index, chunk ->
+            val queueMode = if (index == 0 && flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val id = if (index == chunks.lastIndex) "chunk_${index}_LAST" else "chunk_$index"
+            tts?.speak(chunk, queueMode, null, id)
+        }
+    }
+
+    private fun flushPending() {
+        val copy = pendingQueue.toList()
+        pendingQueue.clear()
+        copy.forEach { (text, flush) -> speak(text, flush) }
+    }
+
+    fun stop() {
+        pendingQueue.clear()
+        isSpeakingOrPaused = false
+        tts?.stop()
+    }
+
+    fun shutdown() {
+        stop()
+        tts?.shutdown()
+        tts = null
+        isInitialized = false
+    }
+
+    private fun chunkText(text: String, maxLen: Int): List<String> {
+        val sentences = text.split(Regex("(?<=[.!?।\\n])\\s+"))
+        val chunks = mutableListOf<String>()
+        val current = StringBuilder()
+
+        for (sentence in sentences) {
+            val trimmed = sentence.trim()
+            if (trimmed.isEmpty()) continue
+
+            if (trimmed.length > maxLen) {
+                if (current.isNotEmpty()) {
+                    chunks.add(current.toString().trim())
+                    current.clear()
+                }
+                var start = 0
+                while (start < trimmed.length) {
+                    val end = minOf(start + maxLen, trimmed.length)
+                    chunks.add(trimmed.substring(start, end))
+                    start = end
+                }
+            } else if (current.length + trimmed.length + 1 > maxLen) {
+                chunks.add(current.toString().trim())
+                current.clear()
+                current.append(trimmed)
+            } else {
+                if (current.isNotEmpty()) current.append(" ")
+                current.append(trimmed)
+            }
+        }
+        if (current.isNotEmpty()) {
+            chunks.add(current.toString().trim())
+        }
+        return chunks
+    }
+}

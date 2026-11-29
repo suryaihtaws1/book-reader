@@ -1,4 +1,4 @@
-package com.example.bookreader
+package com.surya.bookreader
 
 import android.Manifest
 import android.content.Intent
@@ -10,33 +10,46 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.net.Uri
 import android.os.Bundle
-import android.speech.tts.TextToSpeech
+import android.provider.Settings
+import android.view.View
 import android.widget.Button
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.*
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
-class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
+class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private lateinit var statusText: TextView
     private lateinit var pagesCounter: TextView
     private lateinit var btnAuto: Button
     private lateinit var btnFlash: Button
+    private lateinit var btnScan: Button
+    private lateinit var btnOpenSettings: Button
 
     private val executor = Executors.newSingleThreadExecutor()
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
     private var imageCapture: ImageCapture? = null
     private var camera: Camera? = null
 
@@ -45,28 +58,33 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var lastFull = ""
     private var twoPages = false
 
+    @Volatile
     private var scanning = false
     private var autoOn = false
     private var flashOn = false
+
     private var steadySince = 0L
     private var lastSignature = ""
-    private var lastAutoScan = 0L
+    private var lastScannedSignature = ""
+    private var hasTurnedPageSinceLastScan = true
+
+    @Volatile
+    private var latestLuminance = 128
 
     companion object {
-        var tts: TextToSpeech? = null
-        var voiceName: String? = null
-        var speechRate = 1.0f
-        var pitch = 1.0f
         val pageTexts = mutableListOf<String>()
         val pageBitmaps = mutableListOf<Bitmap>()
+    }
 
-        fun applyVoice() {
-            val engine = tts ?: return
-            engine.setSpeechRate(speechRate)
-            engine.setPitch(pitch)
-            val name = voiceName ?: return
-            val v = engine.voices?.firstOrNull { it.name == name }
-            if (v != null) engine.voice = v
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            btnOpenSettings.visibility = View.GONE
+            startCamera()
+        } else {
+            btnOpenSettings.visibility = View.VISIBLE
+            say(getString(R.string.err_camera_permission))
         }
     }
 
@@ -79,116 +97,173 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         pagesCounter = findViewById(R.id.pagesCounter)
         btnAuto = findViewById(R.id.btnAuto)
         btnFlash = findViewById(R.id.btnFlash)
+        btnScan = findViewById(R.id.btnScan)
+        btnOpenSettings = findViewById(R.id.btnOpenSettings)
 
-        if (tts == null) tts = TextToSpeech(this, this)
+        TtsManager.init(this) {
+            if (pageTexts.isEmpty()) {
+                say(getString(R.string.say_ready))
+            }
+        }
 
-        findViewById<Button>(R.id.btnScan).setOnClickListener { scanNow() }
+        btnScan.setOnClickListener { scanNow() }
+
         findViewById<Button>(R.id.btnVoice).setOnClickListener {
-            tts?.stop()
+            TtsManager.stop()
             startActivity(Intent(this, VoiceActivity::class.java))
         }
+
+        btnOpenSettings.setOnClickListener {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+            }
+            startActivity(intent)
+        }
+
         btnAuto.setOnClickListener {
             autoOn = !autoOn
-            btnAuto.text = if (autoOn) "Auto on" else "Auto off"
-            btnAuto.contentDescription =
-                if (autoOn) "Automatic scanning, currently on. Touch to turn off."
-                else "Automatic scanning, currently off. Touch to turn on."
-            say(if (autoOn) "Automatic scanning is on. Hold the book steady." else "Automatic scanning is off.")
+            btnAuto.text = getString(if (autoOn) R.string.auto_on else R.string.auto_off)
+            btnAuto.contentDescription = getString(
+                if (autoOn) R.string.cd_auto_on else R.string.cd_auto_off
+            )
+            if (autoOn) {
+                hasTurnedPageSinceLastScan = true
+                steadySince = 0L
+            }
+            say(getString(if (autoOn) R.string.say_auto_on else R.string.say_auto_off))
         }
+
         btnFlash.setOnClickListener {
             flashOn = !flashOn
             camera?.cameraControl?.enableTorch(flashOn)
-            btnFlash.text = if (flashOn) "Flash on" else "Flash off"
-            btnFlash.contentDescription =
-                if (flashOn) "Flash light, currently on. Touch to turn off."
-                else "Flash light, currently off. Touch to turn on."
-            say(if (flashOn) "Flash on." else "Flash off.")
+            btnFlash.text = getString(if (flashOn) R.string.flash_on else R.string.flash_off)
+            btnFlash.contentDescription = getString(
+                if (flashOn) R.string.cd_flash_on else R.string.cd_flash_off
+            )
+            say(getString(if (flashOn) R.string.say_flash_on else R.string.say_flash_off))
         }
 
         updateCounter()
+        checkCameraPermissionAndStart()
+    }
 
+    private fun checkCameraPermissionAndStart() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-            == PackageManager.PERMISSION_GRANTED) {
+            == PackageManager.PERMISSION_GRANTED
+        ) {
+            btnOpenSettings.visibility = View.GONE
             startCamera()
         } else {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 10)
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
     private fun updateCounter() {
         val n = pageTexts.size
-        pagesCounter.text = if (n == 1) "1 page" else "$n pages"
-    }
-
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale.ENGLISH
-            applyVoice()
-            say("Book reader ready. Place the book under the camera, then touch Scan.")
+        pagesCounter.text = when (n) {
+            0 -> getString(R.string.pages_zero)
+            1 -> getString(R.string.pages_one)
+            else -> getString(R.string.pages_many, n)
         }
     }
 
     private fun say(message: String) {
         runOnUiThread { statusText.text = message }
-        applyVoice()
-        tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "msg")
+        TtsManager.speak(message, flush = true)
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            startCamera()
-        } else {
-            say("Camera permission is needed to read books.")
+    private fun setScanningState(active: Boolean) {
+        scanning = active
+        runOnUiThread {
+            btnScan.isEnabled = !active
+            btnScan.contentDescription = getString(
+                if (active) R.string.cd_btn_scan_busy else R.string.cd_btn_scan
+            )
         }
     }
 
     private fun startCamera() {
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
-            val provider = providerFuture.get()
-            val preview = Preview.Builder().build()
-            preview.setSurfaceProvider(previewView.surfaceProvider)
+            try {
+                val provider = providerFuture.get()
+                val preview = Preview.Builder().build()
+                preview.setSurfaceProvider(previewView.surfaceProvider)
 
-            imageCapture = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                .build()
+                imageCapture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .build()
 
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build()
-            analysis.setAnalyzer(executor) { proxy -> watchForSteadyPage(proxy) }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                analysis.setAnalyzer(executor) { proxy ->
+                    watchForSteadyPage(proxy)
+                }
 
-            provider.unbindAll()
-            camera = provider.bindToLifecycle(
-                this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture, analysis
-            )
-            if (flashOn) camera?.cameraControl?.enableTorch(true)
+                provider.unbindAll()
+                camera = provider.bindToLifecycle(
+                    this,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview,
+                    imageCapture,
+                    analysis
+                )
+                camera?.cameraControl?.enableTorch(flashOn)
+            } catch (e: Exception) {
+                say(getString(R.string.err_camera_start))
+            }
         }, ContextCompat.getMainExecutor(this))
     }
 
     private fun watchForSteadyPage(proxy: ImageProxy) {
         try {
-            if (!autoOn || scanning) return
             val buffer = proxy.planes[0].buffer
             val step = maxOf(1, buffer.remaining() / 400)
             val sb = StringBuilder()
+            var sumLuma = 0
+            var count = 0
             var i = 0
             while (i < buffer.remaining()) {
-                sb.append((buffer.get(i).toInt() and 0xFF) / 32)
+                val luma = buffer.get(i).toInt() and 0xFF
+                sumLuma += luma
+                count++
+                sb.append(luma / 32)
                 i += step
             }
+            if (count > 0) {
+                latestLuminance = sumLuma / count
+            }
+
+            if (!autoOn || scanning || TtsManager.isSpeakingOrPaused) {
+                steadySince = 0L
+                return
+            }
+
             val signature = sb.toString()
-            val now = System.currentTimeMillis()
-            val same = signature.length == lastSignature.length &&
-                signature.indices.count { signature[it] == lastSignature[it] } > signature.length * 0.9
-            if (same) {
-                if (steadySince == 0L) steadySince = now
-                if (now - steadySince > 1500 && now - lastAutoScan > 8000) {
-                    lastAutoScan = now
+
+            // Require significant visual change (page turn) since the last scanned page
+            if (!hasTurnedPageSinceLastScan && lastScannedSignature.isNotEmpty()) {
+                val diffFromLastScan = signatureDifference(signature, lastScannedSignature)
+                if (diffFromLastScan > 0.25f) {
+                    hasTurnedPageSinceLastScan = true
+                } else {
                     steadySince = 0L
+                    lastSignature = signature
+                    return
+                }
+            }
+
+            val now = System.currentTimeMillis()
+            val sameAsPreviousFrame = signature.length == lastSignature.length &&
+                signatureDifference(signature, lastSignature) < 0.10f
+
+            if (sameAsPreviousFrame) {
+                if (steadySince == 0L) steadySince = now
+                if (now - steadySince > 1500) {
+                    steadySince = 0L
+                    lastScannedSignature = signature
+                    hasTurnedPageSinceLastScan = false
                     runOnUiThread { scanNow() }
                 }
             } else {
@@ -200,44 +275,82 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun signatureDifference(a: String, b: String): Float {
+        if (a.isEmpty() || b.isEmpty() || a.length != b.length) return 1.0f
+        var diff = 0
+        for (i in a.indices) {
+            if (abs(a[i].code - b[i].code) > 1) diff++
+        }
+        return diff.toFloat() / a.length
+    }
+
     private fun scanNow() {
         val capture = imageCapture ?: return
         if (scanning) return
-        scanning = true
-        tts?.stop()
-        runOnUiThread { statusText.text = "Scanning. Hold still." }
 
-        // Torch is on for the shot if the Flash icon is on, or if the page is dark
-        camera?.cameraControl?.enableTorch(true)
+        setScanningState(true)
+        TtsManager.stop()
+        runOnUiThread { statusText.text = getString(R.string.status_scanning) }
 
+        val needsTorchForShot = flashOn || latestLuminance < 55
+        if (needsTorchForShot) {
+            camera?.cameraControl?.enableTorch(true)
+        }
+
+        val centerX = previewView.width / 2f
+        val centerY = previewView.height / 2f
+        if (centerX > 0f && centerY > 0f) {
+            try {
+                val point = previewView.meteringPointFactory.createPoint(centerX, centerY)
+                val action = FocusMeteringAction.Builder(point)
+                    .setAutoCancelDuration(2, TimeUnit.SECONDS)
+                    .build()
+                val focusFuture = camera?.cameraControl?.startFocusAndMetering(action)
+                if (focusFuture != null) {
+                    var captureTriggered = false
+                    val triggerOnce = {
+                        if (!captureTriggered) {
+                            captureTriggered = true
+                            takePictureNow(capture)
+                        }
+                    }
+                    focusFuture.addListener({ triggerOnce() }, ContextCompat.getMainExecutor(this))
+                    previewView.postDelayed({ triggerOnce() }, 1200)
+                    return
+                }
+            } catch (e: Exception) {
+                // Fall back to immediate capture
+            }
+        }
+
+        takePictureNow(capture)
+    }
+
+    private fun takePictureNow(capture: ImageCapture) {
         try {
-            val point = previewView.meteringPointFactory.createPoint(
-                previewView.width / 2f, previewView.height / 2f
-            )
-            camera?.cameraControl?.startFocusAndMetering(
-                FocusMeteringAction.Builder(point).build()
-            )
-        } catch (e: Exception) { }
-
-        previewView.postDelayed({
             capture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
-                    val bitmap = imageToBitmap(image)
+                    val originalBitmap = imageToBitmap(image)
                     image.close()
                     camera?.cameraControl?.enableTorch(flashOn)
-                    if (bitmap == null) {
-                        finishScan("I could not take the picture. Try again.")
+
+                    if (originalBitmap == null) {
+                        finishScanWithError(getString(R.string.err_capture_failed))
                         return
                     }
-                    recognize(sharpen(bitmap))
+                    val enhancedForOcr = prepareForOcr(originalBitmap)
+                    recognize(enhancedForOcr, originalBitmap)
                 }
 
                 override fun onError(exception: ImageCaptureException) {
                     camera?.cameraControl?.enableTorch(flashOn)
-                    finishScan("I could not take the picture. Try again.")
+                    finishScanWithError(getString(R.string.err_capture_failed))
                 }
             })
-        }, 700)
+        } catch (e: Exception) {
+            camera?.cameraControl?.enableTorch(flashOn)
+            finishScanWithError(getString(R.string.err_capture_failed))
+        }
     }
 
     private fun imageToBitmap(image: ImageProxy): Bitmap? {
@@ -247,36 +360,49 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             buffer.get(bytes)
             val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
             val rotation = image.imageInfo.rotationDegrees
-            val rotated = if (rotation == 0) raw else {
+            val rotated = if (rotation == 0) {
+                raw
+            } else {
                 val m = Matrix()
                 m.postRotate(rotation.toFloat())
-                Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+                val res = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+                if (res != raw) raw.recycle()
+                res
             }
             val longest = maxOf(rotated.width, rotated.height)
             if (longest > 2400) {
                 val scale = 2400f / longest
-                Bitmap.createScaledBitmap(
-                    rotated, (rotated.width * scale).toInt(), (rotated.height * scale).toInt(), true
+                val scaled = Bitmap.createScaledBitmap(
+                    rotated,
+                    (rotated.width * scale).toInt(),
+                    (rotated.height * scale).toInt(),
+                    true
                 )
-            } else rotated
+                if (scaled != rotated) rotated.recycle()
+                scaled
+            } else {
+                rotated
+            }
         } catch (e: Exception) {
             null
         }
     }
 
-    private fun sharpen(src: Bitmap): Bitmap {
+    // Gentle contrast boost exclusively for OCR; keeps original color bitmap intact
+    private fun prepareForOcr(src: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val cm = ColorMatrix()
-        cm.setSaturation(0f)
-        val contrast = 1.4f
+        val contrast = 1.18f
         val shift = (-0.5f * contrast + 0.5f) * 255f
-        val cc = ColorMatrix(floatArrayOf(
-            contrast, 0f, 0f, 0f, shift,
-            0f, contrast, 0f, 0f, shift,
-            0f, 0f, contrast, 0f, shift,
-            0f, 0f, 0f, 1f, 0f
-        ))
+        val cc = ColorMatrix(
+            floatArrayOf(
+                contrast, 0f, 0f, 0f, shift,
+                0f, contrast, 0f, 0f, shift,
+                0f, 0f, contrast, 0f, shift,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
         cm.postConcat(cc)
         val paint = Paint()
         paint.colorFilter = ColorMatrixColorFilter(cm)
@@ -284,57 +410,100 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return out
     }
 
-    private fun recognize(bitmap: Bitmap) {
-        val input = InputImage.fromBitmap(bitmap, 0)
+    private fun recognize(ocrBitmap: Bitmap, originalBitmap: Bitmap) {
+        val input = InputImage.fromBitmap(ocrBitmap, 0)
         recognizer.process(input)
-            .addOnSuccessListener { result -> handleText(result, bitmap) }
-            .addOnFailureListener {
-                finishScan("I could not read the text. Try again with more light.")
+            .addOnSuccessListener { result ->
+                if (ocrBitmap != originalBitmap) ocrBitmap.recycle()
+                handleText(result, originalBitmap)
             }
+            .addOnFailureListener {
+                if (ocrBitmap != originalBitmap) ocrBitmap.recycle()
+                originalBitmap.recycle()
+                finishScanWithError(getString(R.string.err_ocr_failed))
+            }
+    }
+
+    private fun cleanBlockText(blocks: List<Text.TextBlock>): String {
+        val sortedBlocks = blocks.sortedWith(
+            compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 })
+        )
+        val paragraphs = sortedBlocks.mapNotNull { block ->
+            val rawLines = block.lines
+                .filter { it.text.isNotBlank() }
+                .sortedBy { it.boundingBox?.top ?: 0 }
+                .map { it.text.trim() }
+
+            if (rawLines.isEmpty()) return@mapNotNull null
+
+            val merged = StringBuilder()
+            for (line in rawLines) {
+                if (merged.isEmpty()) {
+                    merged.append(line)
+                } else if (merged.endsWith("-") && line.firstOrNull()?.isLowerCase() == true) {
+                    merged.deleteCharAt(merged.length - 1)
+                    merged.append(line)
+                } else {
+                    merged.append(" ").append(line)
+                }
+            }
+            fixCommonMistakes(merged.toString())
+        }
+        return paragraphs.joinToString("\n\n")
     }
 
     private fun fixCommonMistakes(text: String): String {
         return text
             .replace("\u2019", "'")
-            .replace(Regex("\\s+"), " ")
-            .replace(Regex("(?<=[a-z])\\|(?=[a-z])"), "l")
-            .replace(Regex("\\b0(?=[a-z]{2,})"), "o")
+            .replace(Regex("[ \\t]+"), " ")
             .trim()
     }
 
-    private fun handleText(result: Text, bitmap: Bitmap) {
-        val lines = result.textBlocks.flatMap { it.lines }
-            .filter { it.boundingBox != null && it.text.isNotBlank() }
+    private fun handleText(result: Text, originalBitmap: Bitmap) {
+        val validBlocks = result.textBlocks.filter { it.boundingBox != null && it.text.isNotBlank() }
+        val totalChars = validBlocks.sumOf { it.text.length }
 
-        if (lines.sumOf { it.text.length } < 20) {
-            finishScan("I could not find text. Move the book closer or add light, then scan again.")
+        if (totalChars < 20) {
+            originalBitmap.recycle()
+            finishScanWithError(getString(R.string.err_no_text))
             return
         }
 
-        val byTop = compareBy<Text.Line>({ it.boundingBox!!.top }, { it.boundingBox!!.left })
-        val gutterX = findGutter(lines, bitmap.width)
+        val allLines = validBlocks.flatMap { it.lines }.filter { it.boundingBox != null }
+        val gutterX = findGutter(allLines, originalBitmap.width)
 
         if (gutterX != null) {
-            val left = lines.filter { cx(it) < gutterX }.sortedWith(byTop)
-            val right = lines.filter { cx(it) >= gutterX }.sortedWith(byTop)
-            if (left.size >= 3 && right.size >= 3) {
-                lastLeft = fixCommonMistakes(left.joinToString(" ") { it.text })
-                lastRight = fixCommonMistakes(right.joinToString(" ") { it.text })
+            val leftBlocks = validBlocks.filter { centerX(it.boundingBox!!) < gutterX }
+            val rightBlocks = validBlocks.filter { centerX(it.boundingBox!!) >= gutterX }
+            val leftLineCount = leftBlocks.sumOf { it.lines.size }
+            val rightLineCount = rightBlocks.sumOf { it.lines.size }
+
+            if (leftLineCount >= 4 && rightLineCount >= 4) {
+                lastLeft = cleanBlockText(leftBlocks)
+                lastRight = cleanBlockText(rightBlocks)
                 twoPages = true
-                lastFull = lastLeft + " " + lastRight
-                savePage("Left page. " + lastLeft + "\n\nRight page. " + lastRight, bitmap)
-                scanning = false
+                lastFull = "$lastLeft\n\n$lastRight"
+                savePage(
+                    getString(R.string.prefix_left_page) + lastLeft + "\n\n" +
+                        getString(R.string.prefix_right_page) + lastRight,
+                    originalBitmap
+                )
+                lastScannedSignature = lastSignature
+                hasTurnedPageSinceLastScan = false
+                setScanningState(false)
                 readLast()
                 return
             }
         }
 
-        lastFull = fixCommonMistakes(lines.sortedWith(byTop).joinToString(" ") { it.text })
+        lastFull = cleanBlockText(validBlocks)
         lastLeft = lastFull
         lastRight = ""
         twoPages = false
-        savePage(lastFull, bitmap)
-        scanning = false
+        savePage(lastFull, originalBitmap)
+        lastScannedSignature = lastSignature
+        hasTurnedPageSinceLastScan = false
+        setScanningState(false)
         readLast()
     }
 
@@ -343,17 +512,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val maxSide = 1600f
         val scale = maxSide / maxOf(bitmap.width, bitmap.height)
         val small = if (scale < 1f) {
-            Bitmap.createScaledBitmap(
-                bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true
+            val scaled = Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt(),
+                (bitmap.height * scale).toInt(),
+                true
             )
-        } else bitmap
+            if (scaled != bitmap) bitmap.recycle()
+            scaled
+        } else {
+            bitmap
+        }
         pageBitmaps.add(small)
         runOnUiThread { updateCounter() }
     }
 
-    private fun cx(line: Text.Line): Float {
-        val b = line.boundingBox!!
-        return (b.left + b.right) / 2f
+    private fun centerX(rect: android.graphics.Rect): Float {
+        return (rect.left + rect.right) / 2f
     }
 
     private fun findGutter(lines: List<Text.Line>, width: Int): Float? {
@@ -367,8 +542,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         var bestStart = -1
         var bestLen = 0
-        var i = (bins * 0.3).toInt()
-        val limit = (bins * 0.7).toInt()
+        var i = (bins * 0.35).toInt()
+        val limit = (bins * 0.65).toInt()
         while (i < limit) {
             if (!covered[i]) {
                 var j = i
@@ -384,40 +559,60 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         return if (bestLen >= 2 && bestStart > 0) {
             ((bestStart + bestLen / 2).toFloat() / bins) * width
-        } else null
+        } else {
+            null
+        }
     }
 
-    private fun finishScan(message: String) {
-        scanning = false
+    private fun finishScanWithError(message: String) {
+        setScanningState(false)
         say(message)
     }
 
     private fun readLast() {
         runOnUiThread {
             if (lastFull.isEmpty()) {
-                say("Nothing scanned yet. Touch Scan.")
+                say(getString(R.string.say_nothing_scanned))
                 return@runOnUiThread
             }
-            val engine = tts ?: return@runOnUiThread
-            applyVoice()
             val count = pageTexts.size
             if (twoPages) {
-                statusText.text = "Page $count saved. Reading the left page, then the right page."
-                engine.speak("Scanned. Reading the left page.", TextToSpeech.QUEUE_FLUSH, null, "a")
-                engine.speak(lastLeft, TextToSpeech.QUEUE_ADD, null, "b")
-                engine.speak("Reading the right page.", TextToSpeech.QUEUE_ADD, null, "c")
-                engine.speak(lastRight, TextToSpeech.QUEUE_ADD, null, "d")
+                statusText.text = getString(R.string.status_saved_two, count)
+                TtsManager.speak(getString(R.string.say_reading_left), flush = true)
+                TtsManager.speak(lastLeft, flush = false)
+                TtsManager.speak(getString(R.string.say_reading_right), flush = false)
+                TtsManager.speak(lastRight, flush = false)
             } else {
-                statusText.text = "Page $count saved. Reading."
-                engine.speak("Scanned.", TextToSpeech.QUEUE_FLUSH, null, "a")
-                engine.speak(lastFull, TextToSpeech.QUEUE_ADD, null, "page")
+                statusText.text = getString(R.string.status_saved_one, count)
+                TtsManager.speak(getString(R.string.say_scanned), flush = true)
+                TtsManager.speak(lastFull, flush = false)
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        applyVoice()
+        TtsManager.applySettings()
         if (::pagesCounter.isInitialized) updateCounter()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            == PackageManager.PERMISSION_GRANTED
+        ) {
+            btnOpenSettings.visibility = View.GONE
+            if (camera == null) startCamera()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        camera?.cameraControl?.enableTorch(false)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        recognizer.close()
+        executor.shutdown()
+        if (isFinishing) {
+            TtsManager.shutdown()
+        }
     }
 }

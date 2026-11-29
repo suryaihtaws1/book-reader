@@ -14,16 +14,16 @@
             android:id="@+id/voiceStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
             android:paddingBottom="12dp"
-            android:text="Text to speech output"
+            android:text="@string/voice_header"
             android:textColor="#FFFFFF"
-            android:textSize="22sp"
-            android:accessibilityLiveRegion="polite" />
+            android:textSize="22sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Language"
+            android:text="@string/label_language"
             android:textColor="#BBBBBB"
             android:textSize="16sp" />
 
@@ -32,13 +32,13 @@
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:background="#303030"
-            android:contentDescription="Language. Touch to open the list of languages." />
+            android:contentDescription="@string/cd_spinner_language" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="16dp"
-            android:text="Voice"
+            android:text="@string/label_voice"
             android:textColor="#BBBBBB"
             android:textSize="16sp" />
 
@@ -47,14 +47,14 @@
             android:layout_width="match_parent"
             android:layout_height="64dp"
             android:background="#303030"
-            android:contentDescription="Voice. Touch to open the list of voices for this language." />
+            android:contentDescription="@string/cd_spinner_voice" />
 
         <TextView
             android:id="@+id/labelSpeed"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="20dp"
-            android:text="Speech rate"
+            android:text="@string/label_speed"
             android:textColor="#FFFFFF"
             android:textSize="18sp" />
 
@@ -62,16 +62,16 @@
             android:id="@+id/seekSpeed"
             android:layout_width="match_parent"
             android:layout_height="64dp"
+            android:contentDescription="@string/cd_seek_speed"
             android:max="20"
-            android:progress="5"
-            android:contentDescription="Speech rate" />
+            android:progress="5" />
 
         <TextView
             android:id="@+id/labelPitch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="12dp"
-            android:text="Pitch"
+            android:text="@string/label_pitch"
             android:textColor="#FFFFFF"
             android:textSize="18sp" />
 
@@ -79,50 +79,50 @@
             android:id="@+id/seekPitch"
             android:layout_width="match_parent"
             android:layout_height="64dp"
+            android:contentDescription="@string/cd_seek_pitch"
             android:max="15"
-            android:progress="5"
-            android:contentDescription="Pitch" />
+            android:progress="5" />
 
         <Button
             android:id="@+id/btnListen"
             android:layout_width="match_parent"
             android:layout_height="80dp"
             android:layout_marginTop="16dp"
-            android:text="Listen to an example"
-            android:textSize="20sp"
-            android:contentDescription="Listen to an example in this voice" />
+            android:contentDescription="@string/cd_btn_listen"
+            android:text="@string/btn_listen"
+            android:textSize="20sp" />
 
         <Button
             android:id="@+id/btnReset"
             android:layout_width="match_parent"
             android:layout_height="80dp"
-            android:text="Reset speech rate and pitch"
-            android:textSize="20sp"
-            android:contentDescription="Reset speech rate and pitch to normal" />
+            android:contentDescription="@string/cd_btn_reset"
+            android:text="@string/btn_reset"
+            android:textSize="20sp" />
 
         <Button
             android:id="@+id/btnSaveBook"
             android:layout_width="match_parent"
             android:layout_height="80dp"
             android:layout_marginTop="24dp"
-            android:text="Save book"
-            android:textSize="20sp"
-            android:contentDescription="Save all scanned pages as a PDF and a text file" />
+            android:contentDescription="@string/cd_btn_save_book"
+            android:text="@string/btn_save_book"
+            android:textSize="20sp" />
 
         <Button
             android:id="@+id/btnNewBook"
             android:layout_width="match_parent"
             android:layout_height="80dp"
-            android:text="New book"
-            android:textSize="20sp"
-            android:contentDescription="Clear all scanned pages and start a new book" />
+            android:contentDescription="@string/cd_btn_new_book"
+            android:text="@string/btn_new_book"
+            android:textSize="20sp" />
 
         <Button
             android:id="@+id/btnBack"
             android:layout_width="match_parent"
             android:layout_height="80dp"
-            android:text="Back"
-            android:textSize="20sp"
-            android:contentDescription="Go back to scanning" />
+            android:contentDescription="@string/cd_btn_back"
+            android:text="@string/btn_back"
+            android:textSize="20sp" />
     </LinearLayout>
 </ScrollView>

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Book Reader</string>
+
+    <!-- Main Screen -->
+    <string name="flash_off">Flash off</string>
+    <string name="flash_on">Flash on</string>
+    <string name="cd_flash_off">Flash light, currently off. Double tap to turn on.</string>
+    <string name="cd_flash_on">Flash light, currently on. Double tap to turn off.</string>
+    <string name="say_flash_on">Flash on.</string>
+    <string name="say_flash_off">Flash off.</string>
+
+    <string name="auto_off">Auto off</string>
+    <string name="auto_on">Auto on</string>
+    <string name="cd_auto_off">Automatic scanning, currently off. Double tap to turn on.</string>
+    <string name="cd_auto_on">Automatic scanning, currently on. Double tap to turn off.</string>
+    <string name="say_auto_on">Automatic scanning is on. Hold the book steady.</string>
+    <string name="say_auto_off">Automatic scanning is off.</string>
+
+    <string name="btn_voice">Voice</string>
+    <string name="cd_btn_voice">Voice settings and save book</string>
+
+    <string name="status_ready">Ready</string>
+    <string name="status_scanning">Scanning. Hold still.</string>
+    <string name="say_ready">Book reader ready. Place the book under the camera, then touch Scan.</string>
+
+    <string name="btn_scan">Scan</string>
+    <string name="cd_btn_scan">Scan the page and read it</string>
+    <string name="cd_btn_scan_busy">Scanning in progress. Please wait.</string>
+
+    <string name="pages_zero">0 pages</string>
+    <string name="pages_one">1 page</string>
+    <string name="pages_many">%1$d pages</string>
+
+    <string name="err_camera_permission">Camera permission is needed to read books.</string>
+    <string name="btn_open_settings">Open Settings</string>
+    <string name="cd_open_settings">Open app settings to allow camera permission</string>
+    <string name="err_camera_start">Could not start the camera. Check permissions or restart the app.</string>
+    <string name="err_capture_failed">I could not take the picture. Try again.</string>
+    <string name="err_ocr_failed">I could not read the text. Try again with more light.</string>
+    <string name="err_no_text">I could not find text. Move the book closer or add light, then scan again.</string>
+    <string name="say_nothing_scanned">Nothing scanned yet. Touch Scan.</string>
+
+    <string name="status_saved_two">Page %1$d saved. Reading the left page, then the right page.</string>
+    <string name="say_reading_left">Scanned. Reading the left page.</string>
+    <string name="say_reading_right">Reading the right page.</string>
+    <string name="status_saved_one">Page %1$d saved. Reading.</string>
+    <string name="say_scanned">Scanned.</string>
+    <string name="prefix_left_page">Left page. </string>
+    <string name="prefix_right_page">Right page. </string>
+
+    <!-- Voice & Settings Screen -->
+    <string name="voice_header">Text to speech output</string>
+    <string name="label_language">Language</string>
+    <string name="cd_spinner_language">Language. Touch to open the list of languages.</string>
+    <string name="label_voice">Voice</string>
+    <string name="cd_spinner_voice">Voice. Touch to open the list of voices for this language.</string>
+    <string name="voice_item_format">Voice %1$d, %2$s</string>
+
+    <string name="label_speed">Speech rate</string>
+    <string name="label_speed_val">Speech rate %1$.1f</string>
+    <string name="cd_seek_speed">Speech rate</string>
+
+    <string name="label_pitch">Pitch</string>
+    <string name="label_pitch_val">Pitch %1$.1f</string>
+    <string name="cd_seek_pitch">Pitch</string>
+
+    <string name="btn_listen">Listen to an example</string>
+    <string name="cd_btn_listen">Listen to an example in this voice</string>
+    <string name="status_playing_example">Playing an example</string>
+
+    <string name="btn_reset">Reset speech rate and pitch</string>
+    <string name="cd_btn_reset">Reset speech rate and pitch to normal</string>
+    <string name="say_reset_done">Speech rate and pitch are back to normal.</string>
+
+    <string name="btn_save_book">Save book</string>
+    <string name="cd_btn_save_book">Save all scanned pages as a PDF and a text file</string>
+    <string name="err_no_pages_to_save">There are no scanned pages to save yet.</string>
+    <string name="say_book_saved">Saved %1$d pages as a PDF and a text file in the Documents folder.</string>
+    <string name="err_save_failed">I could not save the book. %1$s</string>
+
+    <string name="btn_new_book">New book</string>
+    <string name="cd_btn_new_book">Clear all scanned pages and start a new book</string>
+    <string name="say_new_book">Started a new book. All pages cleared.</string>
+
+    <string name="btn_back">Back</string>
+    <string name="cd_btn_back">Go back to scanning</string>
+
+    <string name="say_voice_summary">Text to speech output. %1$d languages found. %2$s</string>
+    <string name="tamil_available">Tamil voice is available.</string>
+    <string name="tamil_missing">Tamil voice is not installed on this phone.</string>
+    <string name="sample_en">Hello, this is how I sound.</string>
+    <string name="sample_ta">வணக்கம். இது என் குரல்.</string>
+    <string name="sample_hi">नमस्ते। यह मेरी आवाज़ है।</string>
+</resources>

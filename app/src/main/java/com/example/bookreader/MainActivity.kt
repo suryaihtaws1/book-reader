@@ -31,7 +31,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private lateinit var previewView: PreviewView
     private lateinit var statusText: TextView
+    private lateinit var pagesCounter: TextView
     private lateinit var btnAuto: Button
+    private lateinit var btnFlash: Button
 
     private val executor = Executors.newSingleThreadExecutor()
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -45,6 +47,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private var scanning = false
     private var autoOn = false
+    private var flashOn = false
     private var steadySince = 0L
     private var lastSignature = ""
     private var lastAutoScan = 0L
@@ -73,7 +76,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         previewView = findViewById(R.id.previewView)
         statusText = findViewById(R.id.statusText)
+        pagesCounter = findViewById(R.id.pagesCounter)
         btnAuto = findViewById(R.id.btnAuto)
+        btnFlash = findViewById(R.id.btnFlash)
 
         if (tts == null) tts = TextToSpeech(this, this)
 
@@ -85,8 +90,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         btnAuto.setOnClickListener {
             autoOn = !autoOn
             btnAuto.text = if (autoOn) "Auto on" else "Auto off"
+            btnAuto.contentDescription =
+                if (autoOn) "Automatic scanning, currently on. Touch to turn off."
+                else "Automatic scanning, currently off. Touch to turn on."
             say(if (autoOn) "Automatic scanning is on. Hold the book steady." else "Automatic scanning is off.")
         }
+        btnFlash.setOnClickListener {
+            flashOn = !flashOn
+            camera?.cameraControl?.enableTorch(flashOn)
+            btnFlash.text = if (flashOn) "Flash on" else "Flash off"
+            btnFlash.contentDescription =
+                if (flashOn) "Flash light, currently on. Touch to turn off."
+                else "Flash light, currently off. Touch to turn on."
+            say(if (flashOn) "Flash on." else "Flash off.")
+        }
+
+        updateCounter()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED) {
@@ -94,6 +113,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } else {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 10)
         }
+    }
+
+    private fun updateCounter() {
+        val n = pageTexts.size
+        pagesCounter.text = if (n == 1) "1 page" else "$n pages"
     }
 
     override fun onInit(status: Int) {
@@ -141,6 +165,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             camera = provider.bindToLifecycle(
                 this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture, analysis
             )
+            if (flashOn) camera?.cameraControl?.enableTorch(true)
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -182,6 +207,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tts?.stop()
         runOnUiThread { statusText.text = "Scanning. Hold still." }
 
+        // Torch is on for the shot if the Flash icon is on, or if the page is dark
         camera?.cameraControl?.enableTorch(true)
 
         try {
@@ -198,7 +224,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onCaptureSuccess(image: ImageProxy) {
                     val bitmap = imageToBitmap(image)
                     image.close()
-                    camera?.cameraControl?.enableTorch(false)
+                    camera?.cameraControl?.enableTorch(flashOn)
                     if (bitmap == null) {
                         finishScan("I could not take the picture. Try again.")
                         return
@@ -207,7 +233,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onError(exception: ImageCaptureException) {
-                    camera?.cameraControl?.enableTorch(false)
+                    camera?.cameraControl?.enableTorch(flashOn)
                     finishScan("I could not take the picture. Try again.")
                 }
             })
@@ -322,6 +348,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             )
         } else bitmap
         pageBitmaps.add(small)
+        runOnUiThread { updateCounter() }
     }
 
     private fun cx(line: Text.Line): Float {
@@ -391,5 +418,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     override fun onResume() {
         super.onResume()
         applyVoice()
+        if (::pagesCounter.isInitialized) updateCounter()
     }
 }

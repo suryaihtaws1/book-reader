@@ -8,57 +8,55 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="12dp">
+        android:padding="16dp">
 
         <TextView
             android:id="@+id/voiceStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="12dp"
-            android:text="Voice settings"
+            android:paddingBottom="12dp"
+            android:text="Text to speech output"
             android:textColor="#FFFFFF"
             android:textSize="22sp"
             android:accessibilityLiveRegion="polite" />
 
-        <Button
-            android:id="@+id/btnNextLanguage"
+        <TextView
             android:layout_width="match_parent"
-            android:layout_height="90dp"
-            android:text="Next language"
-            android:textSize="22sp"
-            android:contentDescription="Change to the next language" />
+            android:layout_height="wrap_content"
+            android:text="Language"
+            android:textColor="#BBBBBB"
+            android:textSize="16sp" />
 
-        <Button
-            android:id="@+id/btnPrevLanguage"
+        <Spinner
+            android:id="@+id/spinnerLanguage"
             android:layout_width="match_parent"
-            android:layout_height="90dp"
-            android:text="Previous language"
-            android:textSize="22sp"
-            android:contentDescription="Change to the previous language" />
-
-        <Button
-            android:id="@+id/btnNextVoice"
-            android:layout_width="match_parent"
-            android:layout_height="90dp"
-            android:text="Next voice"
-            android:textSize="22sp"
-            android:contentDescription="Change to the next voice in this language" />
-
-        <Button
-            android:id="@+id/btnPrevVoice"
-            android:layout_width="match_parent"
-            android:layout_height="90dp"
-            android:text="Previous voice"
-            android:textSize="22sp"
-            android:contentDescription="Change to the previous voice in this language" />
+            android:layout_height="64dp"
+            android:background="#303030"
+            android:contentDescription="Language. Touch to open the list of languages." />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="16dp"
-            android:text="Speed"
+            android:text="Voice"
+            android:textColor="#BBBBBB"
+            android:textSize="16sp" />
+
+        <Spinner
+            android:id="@+id/spinnerVoice"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:background="#303030"
+            android:contentDescription="Voice. Touch to open the list of voices for this language." />
+
+        <TextView
+            android:id="@+id/labelSpeed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="20dp"
+            android:text="Speech rate"
             android:textColor="#FFFFFF"
-            android:textSize="20sp" />
+            android:textSize="18sp" />
 
         <SeekBar
             android:id="@+id/seekSpeed"
@@ -66,15 +64,16 @@
             android:layout_height="64dp"
             android:max="20"
             android:progress="5"
-            android:contentDescription="Reading speed" />
+            android:contentDescription="Speech rate" />
 
         <TextView
+            android:id="@+id/labelPitch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="16dp"
+            android:paddingTop="12dp"
             android:text="Pitch"
             android:textColor="#FFFFFF"
-            android:textSize="20sp" />
+            android:textSize="18sp" />
 
         <SeekBar
             android:id="@+id/seekPitch"
@@ -82,38 +81,48 @@
             android:layout_height="64dp"
             android:max="15"
             android:progress="5"
-            android:contentDescription="Voice pitch" />
+            android:contentDescription="Pitch" />
 
         <Button
-            android:id="@+id/btnTest"
+            android:id="@+id/btnListen"
             android:layout_width="match_parent"
-            android:layout_height="90dp"
-            android:text="Test voice"
-            android:textSize="22sp"
-            android:contentDescription="Hear a sample sentence in this voice" />
+            android:layout_height="80dp"
+            android:layout_marginTop="16dp"
+            android:text="Listen to an example"
+            android:textSize="20sp"
+            android:contentDescription="Listen to an example in this voice" />
+
+        <Button
+            android:id="@+id/btnReset"
+            android:layout_width="match_parent"
+            android:layout_height="80dp"
+            android:text="Reset speech rate and pitch"
+            android:textSize="20sp"
+            android:contentDescription="Reset speech rate and pitch to normal" />
 
         <Button
             android:id="@+id/btnSaveBook"
             android:layout_width="match_parent"
-            android:layout_height="90dp"
+            android:layout_height="80dp"
+            android:layout_marginTop="24dp"
             android:text="Save book"
-            android:textSize="22sp"
+            android:textSize="20sp"
             android:contentDescription="Save all scanned pages as a PDF and a text file" />
 
         <Button
             android:id="@+id/btnNewBook"
             android:layout_width="match_parent"
-            android:layout_height="90dp"
+            android:layout_height="80dp"
             android:text="New book"
-            android:textSize="22sp"
+            android:textSize="20sp"
             android:contentDescription="Clear all scanned pages and start a new book" />
 
         <Button
             android:id="@+id/btnBack"
             android:layout_width="match_parent"
-            android:layout_height="90dp"
+            android:layout_height="80dp"
             android:text="Back"
-            android:textSize="22sp"
+            android:textSize="20sp"
             android:contentDescription="Go back to scanning" />
     </LinearLayout>
 </ScrollView>
